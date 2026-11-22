@@ -4,7 +4,15 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>All Recipes · Recipe Box</title>
-  <link rel="stylesheet" href="css/style.css?v=4">
+  <link rel="stylesheet" href="css/style.css?v=5">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/png" href="icons/favicon-48.png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#26221e" media="(prefers-color-scheme: dark)">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Recipe Box">
 </head>
 <body>
   <header class="site-header">
@@ -33,10 +41,17 @@
   </main>
 
   <footer class="site-footer">
-    <div class="container">© <span id="year"></span> Recipe Box</div>
+    <div class="container">
+      © <span id="year"></span> Recipe Box
+      <span class="footer-links">
+        <button type="button" class="link-btn" id="install-app" hidden>📲 Install app</button>
+        <a href="https://recipe-box-submit.lawevanp.workers.dev/admin">🔑 Review submissions</a>
+      </span>
+      <p class="install-hint" id="install-hint" hidden>To install on iPhone: tap the Share button, then <b>Add to Home Screen</b>.</p>
+    </div>
   </footer>
 
-  <script src="js/app.js?v=3"></script>
+  <script src="js/app.js?v=4"></script>
   <script>
     const params = new URLSearchParams(location.search);
     let query = params.get("q") || "";

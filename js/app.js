@@ -274,3 +274,104 @@ function setFooterYear() {
 }
 
 document.addEventListener("DOMContentLoaded", setFooterYear);
+
+// ---------- Keep the screen on (while cooking) ----------
+
+const AWAKE_KEY = "recipeBox.keepAwake";
+let wakeLock = null;
+let wantAwake = false;
+
+function keepAwakeSupported() { return "wakeLock" in navigator; }
+
+function keepAwakeButtonHtml() {
+  if (!keepAwakeSupported()) return "";
+  return `<button type="button" class="fav-btn fav-btn-labeled awake-btn" id="keep-awake" aria-pressed="false">
+    <span aria-hidden="true">☀️</span><span class="awake-label">Keep screen on</span></button>`;
+}
+
+function syncAwakeButton() {
+  const b = document.getElementById("keep-awake");
+  if (!b) return;
+  const on = !!wakeLock && !wakeLock.released;
+  b.classList.toggle("is-fav", on);
+  b.setAttribute("aria-pressed", on);
+  b.title = on ? "The screen will stay on while this page is open" : "Stop the screen from dimming while you cook";
+  b.querySelector(".awake-label").textContent = on ? "Screen stays on" : "Keep screen on";
+}
+
+async function setKeepAwake(on) {
+  wantAwake = on;
+  try { localStorage.setItem(AWAKE_KEY, on ? "1" : ""); } catch { /* storage blocked */ }
+  if (on && (!wakeLock || wakeLock.released) && document.visibilityState === "visible") {
+    try {
+      wakeLock = await navigator.wakeLock.request("screen");
+      wakeLock.addEventListener("release", syncAwakeButton);
+    } catch (err) {
+      console.warn("Couldn't keep the screen on", err);
+      wakeLock = null;
+      wantAwake = false;
+      try { localStorage.setItem(AWAKE_KEY, ""); } catch { /* storage blocked */ }
+    }
+  } else if (!on && wakeLock) {
+    await wakeLock.release().catch(() => {});
+    wakeLock = null;
+  }
+  syncAwakeButton();
+}
+
+// Call after the button is on the page. Remembers the choice from the last recipe.
+function initKeepAwake() {
+  const b = document.getElementById("keep-awake");
+  if (!b) return;
+  b.addEventListener("click", () => setKeepAwake(!(wakeLock && !wakeLock.released)));
+  let saved = false;
+  try { saved = localStorage.getItem(AWAKE_KEY) === "1"; } catch { /* storage blocked */ }
+  if (saved) setKeepAwake(true); else syncAwakeButton();
+}
+
+// The phone drops the lock when you switch apps; take it back when you return.
+document.addEventListener("visibilitychange", () => {
+  if (wantAwake && document.visibilityState === "visible") setKeepAwake(true);
+});
+
+// ---------- Install as an app ----------
+
+if ("serviceWorker" in navigator && window.isSecureContext) {
+  window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
+}
+
+let installPrompt = null;
+const isInstalled = () => matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+
+window.addEventListener("beforeinstallprompt", (e) => {
+  e.preventDefault();
+  installPrompt = e;
+  const b = document.getElementById("install-app");
+  if (b) b.hidden = false;
+});
+
+window.addEventListener("appinstalled", () => {
+  installPrompt = null;
+  const b = document.getElementById("install-app");
+  if (b) b.hidden = true;
+});
+
+document.addEventListener("DOMContentLoaded", () => {
+  const b = document.getElementById("install-app");
+  const hint = document.getElementById("install-hint");
+  if (!b || isInstalled()) return;
+  // iPhone/iPad Safari has no install prompt, so explain how instead.
+  const iOS = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  if (iOS) b.hidden = false;
+  b.addEventListener("click", async () => {
+    if (installPrompt) {
+      installPrompt.prompt();
+      await installPrompt.userChoice;
+      installPrompt = null;
+      b.hidden = true;
+    } else if (hint) {
+      hint.hidden = !hint.hidden;
+    }
+  });
+});

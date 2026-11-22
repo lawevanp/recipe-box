@@ -532,6 +532,7 @@ function loginPage(message = "") {
   return page("Recipe Submissions", `
 <header><h1>Recipe submissions</h1><p class="sub">Sign in to review recipes people have sent.</p></header>
 <form class="card" method="post" action="/admin">
+  <input type="text" name="username" value="Recipe Box admin" autocomplete="username" hidden aria-hidden="true">
   <div><label for="password">Password</label><input id="password" name="password" type="password" autocomplete="current-password" required autofocus></div>
   <div class="actions"><button class="primary" type="submit">Sign in</button></div>
   ${message ? `<div class="status err">${esc(message)}</div>` : ""}
@@ -546,7 +547,7 @@ async function login(request, env) {
   const given = await sha256(String(form.get("password") || "") + "|recipe-box-admin");
   if (given !== (await adminToken(env))) return html(loginPage("That password isn't right."), 401);
   return redirect("/admin", {
-    "set-cookie": `rb_admin=${given}; Path=/; Max-Age=2592000; HttpOnly; Secure; SameSite=Strict`,
+    "set-cookie": `rb_admin=${given}; Path=/; Max-Age=31536000; HttpOnly; Secure; SameSite=Strict`,
   });
 }
 
