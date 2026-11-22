@@ -11,7 +11,7 @@ A simple static recipe website, ready for GitHub Pages. No build step and no ser
 - **Install it like an app:** open the site on your phone. On Android (Chrome), tap **📲 Install app**
   at the bottom of any page, or use the menu → **Install app**. On iPhone (Safari), tap the Share
   button → **Add to Home Screen**. The app opens full screen and recipes you've opened still work offline.
-- **Keep screen on:** every recipe has a **☀️ Keep screen on** button so the phone doesn't dim
+- **Keep screen on:** every recipe has a **Keep Screen On: Off / On** switch; set it to **On** so the phone doesn't dim
   while you cook. It stays on as you move between recipes until you turn it off.
 - **Review page:** the **🔑 Review submissions** link at the bottom of every page goes straight to
   `/admin`. On Android, long-press the app icon for a **Review submissions** shortcut. Sign-in lasts a

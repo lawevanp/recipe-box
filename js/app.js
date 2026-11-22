@@ -285,18 +285,19 @@ function keepAwakeSupported() { return "wakeLock" in navigator; }
 
 function keepAwakeButtonHtml() {
   if (!keepAwakeSupported()) return "";
-  return `<button type="button" class="fav-btn fav-btn-labeled awake-btn" id="keep-awake" aria-pressed="false">
-    <span aria-hidden="true">☀️</span><span class="awake-label">Keep screen on</span></button>`;
+  return `<button type="button" class="awake-btn" id="keep-awake" aria-pressed="false">
+    <span class="awake-switch" aria-hidden="true"></span>
+    <span>Keep Screen On: <b class="awake-state">Off</b></span></button>`;
 }
 
 function syncAwakeButton() {
   const b = document.getElementById("keep-awake");
   if (!b) return;
   const on = !!wakeLock && !wakeLock.released;
-  b.classList.toggle("is-fav", on);
+  b.classList.toggle("is-on", on);
   b.setAttribute("aria-pressed", on);
-  b.title = on ? "The screen will stay on while this page is open" : "Stop the screen from dimming while you cook";
-  b.querySelector(".awake-label").textContent = on ? "Screen stays on" : "Keep screen on";
+  b.title = on ? "Tap to let the screen turn off normally" : "Tap to stop the screen from turning off while you cook";
+  b.querySelector(".awake-state").textContent = on ? "On" : "Off";
 }
 
 async function setKeepAwake(on) {
