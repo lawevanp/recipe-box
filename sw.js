@@ -3,10 +3,10 @@
 // last saved copy when offline. Photos never change once added, so they're served from the
 // saved copy when there is one.
 
-const CACHE = "recipe-box-v2";
+const CACHE = "recipe-box-v3";
 const CORE = [
   "./", "index.html", "recipes.html", "recipe.html",
-  "css/style.css?v=6", "js/app.js?v=5", "data/recipes.txt",
+  "css/style.css?v=7", "js/app.js?v=6", "data/recipes.txt",
   "manifest.webmanifest", "icons/icon-192.png",
 ];
 

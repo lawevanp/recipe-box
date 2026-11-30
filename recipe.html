@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Recipe · Recipe Box</title>
-  <link rel="stylesheet" href="css/style.css?v=6">
+  <link rel="stylesheet" href="css/style.css?v=7">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" type="image/png" href="icons/favicon-48.png">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
@@ -44,7 +44,7 @@
     </div>
   </footer>
 
-  <script src="js/app.js?v=5"></script>
+  <script src="js/app.js?v=6"></script>
   <script>
     // Sections whose bullet lists are ingredients get tick-off checkboxes.
     const NOT_INGREDIENTS = /direction|instruction|variation|note|tip|carb|assembl|serve|prep/i;
@@ -87,7 +87,7 @@
           ${favButtonHtml(r, true)}
         </div>
         ${r.subtitle ? `<p class="lead">${escapeHtml(r.subtitle)}</p>` : ""}
-        ${keepAwakeButtonHtml() ? `<div class="recipe-tools">${keepAwakeButtonHtml()}</div>` : ""}
+        <div class="recipe-tools">${shareButtonHtml()}${keepAwakeButtonHtml()}</div>
         ${r.cover ? `<figure class="recipe-cover">
             <button type="button" class="photo-open" data-photo="-1" aria-label="View cover photo larger">
               <img src="${escapeHtml(r.cover.src)}" alt="${escapeHtml(r.title)}"></button>
@@ -138,6 +138,7 @@
       }));
       box.addEventListener("click", (e) => { if (e.target === box) box.close(); });
       initKeepAwake();
+      initShareButton(r);
     });
   </script>
 </body>

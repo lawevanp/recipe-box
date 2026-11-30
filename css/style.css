@@ -468,6 +468,8 @@ figcaption { color: var(--muted); font-size: 0.85rem; margin-top: 6px; }
 .awake-btn.is-on .awake-state { color: #fff; }
 .awake-btn.is-on .awake-switch { background: rgba(255, 255, 255, 0.35); }
 .awake-btn.is-on .awake-switch::after { transform: translateX(16px); }
+.share-btn { gap: 8px; }
+.share-btn.is-copied { border-color: var(--accent); color: var(--accent); }
 @media print { .recipe-tools { display: none; } }
 
 /* Footer: install + sign-in links */

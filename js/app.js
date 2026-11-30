@@ -376,3 +376,46 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   });
 });
+
+// ---------- Share: copy a link to this recipe ----------
+
+function shareButtonHtml() {
+  return `<button type="button" class="awake-btn share-btn" id="copy-link">
+    <span aria-hidden="true">🔗</span><span class="share-label">Copy link</span></button>`;
+}
+
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    // Older browsers / non-secure pages: fall back to a hidden text box.
+    const t = document.createElement("textarea");
+    t.value = text;
+    t.setAttribute("readonly", "");
+    t.style.position = "fixed";
+    t.style.opacity = "0";
+    document.body.appendChild(t);
+    t.select();
+    let ok = false;
+    try { ok = document.execCommand("copy"); } catch { /* not supported */ }
+    t.remove();
+    return ok;
+  }
+}
+
+// Call after the button is on the page. Copies a clean link (just the recipe id).
+function initShareButton(r) {
+  const b = document.getElementById("copy-link");
+  if (!b) return;
+  const label = b.querySelector(".share-label");
+  let timer;
+  b.addEventListener("click", async () => {
+    const url = `${location.origin}${location.pathname}?id=${encodeURIComponent(r.id)}`;
+    const ok = await copyText(url);
+    label.textContent = ok ? "Link copied!" : "Couldn't copy";
+    b.classList.toggle("is-copied", ok);
+    clearTimeout(timer);
+    timer = setTimeout(() => { label.textContent = "Copy link"; b.classList.remove("is-copied"); }, 2000);
+  });
+}
