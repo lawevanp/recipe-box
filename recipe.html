@@ -44,7 +44,7 @@
     </div>
   </footer>
 
-  <script src="js/app.js?v=6"></script>
+  <script src="js/app.js?v=7"></script>
   <script>
     // Sections whose bullet lists are ingredients get tick-off checkboxes.
     const NOT_INGREDIENTS = /direction|instruction|variation|note|tip|carb|assembl|serve|prep/i;
@@ -118,6 +118,7 @@
             <a class="btn" href="${addPhotoUrl(r)}">📷 Add a photo</a>
           </section>` : ""}
         <p class="print-link">
+          ${typeof editUrl === "function" ? `<a class="btn btn-quiet" href="${editUrl(r)}">✏️ Suggest an edit</a>` : ""}
           <button class="btn btn-quiet" type="button" onclick="print()">Print recipe</button>
         </p>
         <dialog class="lightbox" id="lightbox">

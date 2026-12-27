@@ -31,6 +31,12 @@ you review them at https://recipe-box-submit.lawevanp.workers.dev/admin and clic
 Then ask Claude Code to "add the approved submissions to Recipe Box": it types them up, adds
 them to `data/recipes.txt`, and pushes. Setup details are in [worker/SETUP.md](worker/SETUP.md).
 
+### Editing a recipe on the site
+Every recipe page has a **✏️ Suggest an edit** button at the bottom. Anyone can change the name, dish
+type or text; nothing changes on the site until you approve it on `/admin`, which shows what was taken
+out (red) and added (green). You can adjust an edit before approving it. Edits are never auto-approved.
+Approved edits go on the site along with approved recipes.
+
 ### Recipe photos
 Each recipe can have a cover photo (shown at the top and on its card) and extra photos, each
 credited to whoever made or took it. People add them when sending a new recipe, or from the

@@ -2,6 +2,7 @@
 //
 //   /               public page where anyone can send in a new recipe (plus optional dish photos)
 //   /photos         public page for adding dish photos (or a cover photo) to a recipe already on the site
+//   /edit           public page for suggesting changes to the text of a recipe already on the site
 //   /admin          password-protected page where the owner approves or deletes submissions
 //   /api/approved   read-only JSON list of approved submissions (used when adding them to the site)
 //
@@ -23,8 +24,9 @@ const SUBMITS_PER_HOUR = 5;
 // The daily cron approves at most this many waiting recipe submissions in any 24 hours, oldest
 // first. Anything beyond that waits for the owner (or the next day), so a burst of spam can't
 // cost more than this much work for the nightly routine that types recipes up. 0 turns it off.
-// Photo/cover submissions for existing recipes are never auto-approved.
+// Photo/cover submissions and edits for existing recipes are never auto-approved.
 const AUTO_APPROVE_PER_DAY = 10;
+const MAX_EDIT_CHARS = 20000; // longest recipe text an edit can have
 const LOGINS_PER_HOUR = 10;
 const CATEGORIES = ["breakfast", "entree", "side", "soup", "bread", "dessert", "snack", "sauce"];
 const PHOTO_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"];
@@ -39,6 +41,7 @@ export default {
       }
       if (path === "/" && request.method === "GET") return html(submitPage(env));
       if (path === "/photos" && request.method === "GET") return html(await photosPage(env, url));
+      if (path === "/edit" && request.method === "GET") return html(await editPage(env, url));
       if (path === "/submit" && request.method === "POST") return await submit(request, env);
       if (path === "/admin" && request.method === "GET") return await adminPage(request, env, url);
       if (path === "/admin" && request.method === "POST") return await login(request, env);
@@ -176,7 +179,81 @@ function prettyTitle(raw) { // same as the site: "APPLE PIE (from Jane)" -> "App
   }).join(" ");
 }
 
-// Recipes on the site: [{ title (exact first line in recipes.txt), name (pretty), hasCover }].
+// ---- recipe text. tools/apply_edits.py splits and rebuilds recipes the same way; keep them in step.
+
+const PHOTO_LINE = /^\s*(?:cover photo|photo):/i;
+const CATEGORY_LINE = /^\s*category:/i;
+
+// Tidy recipe text: plain newlines, no trailing spaces, no blank lines at the ends.
+const tidyBody = (s) => String(s || "").replace(/\r\n?/g, "\n").split("\n").map((l) => l.replace(/[ \t]+$/, ""))
+  .join("\n").replace(/^\n+|\n+$/g, "");
+
+// One recipe block -> { title, category, body }. Photo lines are left out: edits never touch photos.
+function splitRecipe(block) {
+  const lines = block.trim().split(/\r?\n/);
+  const cat = lines.slice(1).find((l) => CATEGORY_LINE.test(l)) || "";
+  return {
+    title: lines[0].trim(),
+    category: cat.replace(CATEGORY_LINE, "").trim().toLowerCase(),
+    body: tidyBody(lines.slice(1).filter((l) => !CATEGORY_LINE.test(l) && !PHOTO_LINE.test(l)).join("\n")),
+  };
+}
+const sameRecipe = (a, b) => a.title === b.title && a.category === b.category && a.body === b.body;
+const recipeHash = (r) => sha256(JSON.stringify([r.title, r.category, r.body]));
+
+// Check an edited recipe. Returns { value } or { error }.
+function checkEdit(form, before, recipes) {
+  const value = {
+    title: String(form.get("title") || "").replace(/\s+/g, " ").trim(),
+    category: String(form.get("category") || ""),
+    body: tidyBody(form.get("body")),
+  };
+  const lines = value.body.split("\n");
+  if (!value.title) return { error: "The recipe needs a name." };
+  if (value.title.length > 200 || /^[-=]{10,}$/.test(value.title)) return { error: "That recipe name won't work. Please shorten it." };
+  if (!CATEGORIES.includes(value.category)) return { error: "Pick a dish type." };
+  if (!value.body) return { error: "The recipe text can't be empty." };
+  if (value.body.length > MAX_EDIT_CHARS) return { error: "That recipe is too long." };
+  if (lines.some((l) => /^\s*(-{10,}|={10,})\s*$/.test(l))) return { error: "Please take out the long line of dashes. The site uses those to separate recipes." };
+  if (lines.some((l) => CATEGORY_LINE.test(l) || PHOTO_LINE.test(l))) {
+    return { error: "A line can't start with \"Category:\" or \"Photo:\". Use the dish type box, or the add photos page." };
+  }
+  if (value.title !== before.title && recipes.some((r) => r.title === value.title)) return { error: "Another recipe already has that name." };
+  if (sameRecipe(value, before)) return { error: "Nothing has changed yet." };
+  return { value };
+}
+
+// Line-by-line comparison: [[" " | "-" | "+", line], ...]
+function diffLines(a, b) {
+  let start = 0, end = 0;
+  while (start < a.length && start < b.length && a[start] === b[start]) start++;
+  while (end < a.length - start && end < b.length - start && a[a.length - 1 - end] === b[b.length - 1 - end]) end++;
+  const x = a.slice(start, a.length - end), y = b.slice(start, b.length - end);
+  const out = a.slice(0, start).map((l) => [" ", l]);
+  if (x.length * y.length > 250000) { // huge rewrite: show it as all old, then all new
+    out.push(...x.map((l) => ["-", l]), ...y.map((l) => ["+", l]));
+  } else {
+    const n = Array.from({ length: x.length + 1 }, () => new Uint16Array(y.length + 1));
+    for (let i = x.length - 1; i >= 0; i--) for (let j = y.length - 1; j >= 0; j--) {
+      n[i][j] = x[i] === y[j] ? n[i + 1][j + 1] + 1 : Math.max(n[i + 1][j], n[i][j + 1]);
+    }
+    let i = 0, j = 0;
+    while (i < x.length || j < y.length) {
+      if (i < x.length && j < y.length && x[i] === y[j]) { out.push([" ", x[i]]); i++; j++; }
+      else if (i < x.length && (j >= y.length || n[i + 1][j] >= n[i][j + 1])) out.push(["-", x[i++]]);
+      else out.push(["+", y[j++]]);
+    }
+  }
+  return out.concat(a.slice(a.length - end).map((l) => [" ", l]));
+}
+function diffHtml(before, after) {
+  const flat = (r) => [r.title, `Dish type: ${r.category}`, "", ...r.body.split("\n")];
+  const tag = { " ": "span", "-": "del", "+": "ins" };
+  return `<div class="diff">${diffLines(flat(before), flat(after))
+    .map(([t, l]) => `<${tag[t]}><b aria-hidden="true">${t === "-" ? "−" : t}</b>${esc(l) || " "}</${tag[t]}>`).join("")}</div>`;
+}
+
+// Recipes on the site: [{ title (exact first line in recipes.txt), name (pretty), hasCover, category, body }].
 async function siteRecipes() {
   try {
     const r = await fetch(RECIPES_URL, { cf: { cacheTtl: 300 } });
@@ -185,7 +262,7 @@ async function siteRecipes() {
     return parts[parts.length - 1].split(/^-{10,}\s*$/m).map((b) => b.trim()).filter(Boolean).map((b) => {
       const title = b.split(/\r?\n/)[0].trim();
       const cover = b.match(/^Cover photo:\s*(photos\/[\w.-]+\.(?:jpe?g|png|webp|gif))/im);
-      return { title, name: prettyTitle(title), hasCover: !!cover, coverUrl: cover ? SITE_URL + cover[1] : "" };
+      return { ...splitRecipe(b), title, name: prettyTitle(title), hasCover: !!cover, coverUrl: cover ? SITE_URL + cover[1] : "" };
     }).sort((a, b) => a.name.localeCompare(b.name));
   } catch { return []; }
 }
@@ -256,6 +333,15 @@ details summary{cursor:pointer;color:var(--bad);font-weight:600;list-style:none;
 .coverq img{width:96px;height:72px;object-fit:cover;border-radius:6px;border:1px solid var(--line);background:var(--chip)}
 .coverq>div{flex:1 1 220px;display:grid;gap:4px}
 .coverq .opt{display:flex;gap:8px;align-items:center;margin:0;cursor:pointer;font-size:1.02rem}
+.diff{border:1px solid var(--line);border-radius:8px;overflow:hidden;font-size:.95rem}
+.diff>*{display:block;padding:2px 10px 2px 28px;position:relative;text-decoration:none;white-space:pre-wrap;overflow-wrap:anywhere}
+.diff b{position:absolute;left:10px}
+.diff del{background:color-mix(in srgb,var(--bad) 16%,transparent)}
+.diff ins{background:color-mix(in srgb,var(--good) 18%,transparent)}
+.editbox{min-height:340px}
+details.plain summary{color:var(--accent)}
+details.plain .fields{display:grid;gap:12px}
+.warn{margin:0;color:var(--bad);font-weight:600}
 .coverq input[type=checkbox]{width:20px;height:20px;accent-color:var(--accent)}
 `;
 
@@ -441,6 +527,96 @@ async function photosPage(env, url) {
 ${submitScript(env, { needRecipePhotos: false })}`);
 }
 
+// The name / dish type / text boxes, shared by the public edit page and the review page.
+function editFields(r, key, formId = "") {
+  const at = formId ? ` form="${formId}"` : "";
+  return `
+  <div class="row">
+    <div><label for="title${key}">Recipe name</label>
+      <input id="title${key}" name="title" type="text" maxlength="200" value="${esc(r.title)}"${at}></div>
+    <div><label for="category${key}">Dish type</label>
+      <select id="category${key}" name="category"${at}>${CATEGORIES.includes(r.category) ? "" : `<option value="">Choose…</option>`}
+        ${CATEGORIES.map((c) => `<option${c === r.category ? " selected" : ""}>${c}</option>`).join("")}</select></div>
+  </div>
+  <div><label for="body${key}">Recipe</label>
+    <p class="hint" style="margin:0 0 6px">Start each ingredient with "- " and each step with "1. ", "2. " and so on. A short line ending in ":" starts a new section.</p>
+    <textarea class="editbox" id="body${key}" name="body" maxlength="${MAX_EDIT_CHARS}"${at}>${esc(r.body)}</textarea></div>`;
+}
+
+async function editPage(env, url) {
+  const recipes = await siteRecipes();
+  const want = url.searchParams.get("recipe") || "";
+  const r = recipes.find((x) => x.title === want);
+  if (!r) {
+    return page("Suggest an Edit", `
+<header><h1>Suggest an edit</h1>
+  <p class="sub">${want && recipes.length ? "That recipe isn't on the site under that name any more. " : ""}Pick the recipe you'd like to change.</p></header>
+<form class="card" method="get" action="/edit">
+  <div><label for="recipe">Recipe</label><select id="recipe" name="recipe" required><option value="">Choose a recipe…</option>
+    ${recipes.map((x) => `<option value="${esc(x.title)}">${esc(x.name)}</option>`).join("")}</select>
+    ${recipes.length ? "" : `<p class="hint">Couldn't load the recipe list. Please try again in a minute.</p>`}</div>
+  <div class="actions"><button class="primary" type="submit">Edit this recipe</button></div>
+</form>`);
+  }
+  return page(`Edit · ${r.name}`, `
+<header><h1>Edit ${esc(r.name)}</h1>
+  <p class="sub">Change anything that needs fixing. Edits are checked before they appear on <a href="${SITE_URL}">Recipe Box</a>.</p>
+  <p class="switch"><a href="/edit">Edit a different recipe</a> · <a href="/photos?recipe=${encodeURIComponent(r.title)}">Add photos instead</a></p></header>
+<form class="card" id="f" novalidate>
+  <input type="hidden" name="kind" value="edit">
+  <input type="hidden" name="target" value="${esc(r.title)}">
+  <input type="hidden" name="base" value="${await recipeHash(r)}">
+  ${editFields(r, "")}
+  <div><label for="name">Your name <span class="hint">(optional, only the reviewer sees it)</span></label>
+    <input id="name" name="name" type="text" maxlength="80" autocomplete="name"></div>
+  <div><label for="notes">Why the change? <span class="hint">(optional, for the reviewer)</span></label>
+    <textarea id="notes" name="notes" maxlength="1000"></textarea></div>
+  ${spamFields(env)}
+  <div class="actions"><button class="primary" id="send" type="submit">Send edit</button></div>
+  <div class="status" id="status" role="status"></div>
+</form>
+${env.TURNSTILE_SITE_KEY ? `<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>` : ""}
+<script>
+const f=document.getElementById("f"),st=document.getElementById("status"),btn=document.getElementById("send");
+let sent=false,dirty=false;
+f.addEventListener("input",()=>{dirty=true;});
+addEventListener("beforeunload",(e)=>{if(dirty&&!sent)e.preventDefault();});
+f.addEventListener("submit",async(e)=>{e.preventDefault();btn.disabled=true;st.className="status";st.textContent="Sending…";
+  try{const r=await fetch("/submit",{method:"POST",body:new FormData(f)});const msg=await r.text();
+    st.className="status "+(r.ok?"ok":"err");st.textContent=msg;sent=r.ok;
+  }catch{st.className="status err";st.textContent="Couldn't send. Check your connection and try again.";}
+  finally{btn.disabled=sent;if(!sent&&window.turnstile)turnstile.reset();}});
+</script>`);
+}
+
+async function submitEdit(request, env, form, clip) {
+  const recipes = await siteRecipes();
+  if (!recipes.length) return text("Couldn't load the recipe list. Please try again in a minute.", 503);
+  const now = recipes.find((r) => r.title === String(form.get("target") || ""));
+  if (!now || String(form.get("base") || "") !== (await recipeHash(now))) {
+    return text("This recipe changed on the site after you opened this page. Copy your changes, reload the page and add them again.", 409);
+  }
+  const before = { title: now.title, category: now.category, body: now.body };
+  const { value, error } = checkEdit(form, before, recipes);
+  if (error) return text(error, 400);
+  await putSub(env, {
+    id: crypto.randomUUID(),
+    kind: "edit",
+    createdAt: new Date().toISOString(),
+    status: "pending",
+    recipe: "",
+    target: now.title,
+    name: clip(form.get("name"), 80),
+    category: "",
+    notes: clip(form.get("notes"), 1000),
+    photos: [],
+    dish: [],
+    before,
+    after: value,
+  });
+  return text("Thanks! Your edit was sent and will show up once it's been checked.");
+}
+
 async function submit(request, env) {
   const form = await request.formData();
   if (form.get("website")) return text("Thanks! Your recipe was sent."); // honeypot: quietly drop bots
@@ -453,7 +629,9 @@ async function submit(request, env) {
     const check = await (await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", { method: "POST", body })).json();
     if (!check.success) return text("The spam check didn't pass. Please reload the page and try again.", 400);
   }
-  if (!(await underLimit(env, "submit", request, SUBMITS_PER_HOUR))) {
+  // The owner can fix as many recipes in a row as they like.
+  const ownerEdit = form.get("kind") === "edit" && (await isAdmin(request, env));
+  if (!ownerEdit && !(await underLimit(env, "submit", request, SUBMITS_PER_HOUR))) {
     return text("That's a lot of recipes at once! Please wait an hour and send the rest.", 429);
   }
 
@@ -462,6 +640,7 @@ async function submit(request, env) {
   const photos = kind === "recipe" ? files("photos", MAX_PHOTOS) : [];
   const dish = files("dish", MAX_DISH_PHOTOS);
   const clip = (v, n) => String(v || "").trim().slice(0, n);
+  if (form.get("kind") === "edit") return submitEdit(request, env, form, clip);
 
   let target = "";
   if (kind === "recipe" && !photos.length) return text("Add at least one photo of the recipe.", 400);
@@ -567,14 +746,15 @@ async function adminPage(request, env, url) {
   const labels = { pending: "To review", approved: "Approved", added: "On the site" };
   const pill = { pending: "Waiting for you", approved: "Approved", added: "On the site" };
   const pillFor = (s) => s.shown === "approved" && s.autoApproved ? "Auto-approved" : pill[s.shown];
-  const withCover = shown.some((s) => kindOf(s) === "photos")
-    ? new Set((await siteRecipes()).filter((r) => r.hasCover).map((r) => r.title)) : new Set();
+  const site = shown.some((s) => kindOf(s) !== "recipe") ? await siteRecipes() : [];
+  const withCover = new Set(site.filter((r) => r.hasCover).map((r) => r.title));
 
   const cards = shown.map((s) => {
     const isPhotos = kindOf(s) === "photos";
+    const isEdit = kindOf(s) === "edit";
     const dish = dishOf(s);
     const editable = s.shown === "pending" && !s.cleaned;
-    const title = isPhotos ? `Photos for ${prettyTitle(s.target)}` : (s.recipe || "Untitled recipe");
+    const title = isPhotos ? `Photos for ${prettyTitle(s.target)}` : isEdit ? `Edit to ${prettyTitle(s.target)}` : (s.recipe || "Untitled recipe");
     const dishHtml = !dish.length || s.cleaned ? "" : `
   <div><h3 class="section-label">${isPhotos ? "Photos" : "Dish photos"}</h3>
   ${editable ? `<p class="hint" style="margin:2px 0 0">Untick any photo you don't want. Pick the cover, and fix a name if needed.</p>` : ""}</div>
@@ -593,14 +773,27 @@ async function adminPage(request, env, url) {
   ${editable ? `<label class="nocover"><input type="radio" name="cover" value="" form="ap-${s.id}"${dish.some((d) => d.cover) ? "" : " checked"}> ${isPhotos && withCover.has(s.target) ? "Gallery only (keep the current cover)" : "No cover photo from this submission"}</label>` : ""}
   ${editable && isPhotos && withCover.has(s.target) ? `<p class="hint" style="margin:0">This recipe already has a cover. Picking a cover here replaces it when approved (the old cover stays in the gallery).</p>` : ""}`;
 
+    // Edits: what changes, and (while waiting) boxes to adjust it before approving.
+    let editHtml = "";
+    if (isEdit) {
+      const live = site.find((r) => r.title === s.target);
+      const stale = s.shown !== "added" && site.length && !(live && sameRecipe(live, s.before));
+      editHtml = `
+  ${stale ? `<p class="warn">This recipe has changed on the site since this edit was sent, so it can't be added as it is. Delete it and make the change again from the recipe's page.</p>` : ""}
+  ${diffHtml(s.before, s.after)}
+  ${editable && s.after.title !== s.target ? `<p class="hint" style="margin:0">This renames the recipe, so links people saved to it and their ★ favorites for it will stop working.</p>` : ""}
+  ${editable ? `<details class="plain"><summary>Adjust before approving…</summary><div class="fields">${editFields(s.after, `-${s.id}`, `ap-${s.id}`)}</div></details>` : ""}`;
+    }
+
     return `
 <article class="card">
-  <div class="head"><h2>${esc(title)}</h2><span class="pill">${isPhotos ? "Photos · " : ""}${pillFor(s)}</span></div>
+  <div class="head"><h2>${esc(title)}</h2><span class="pill">${isPhotos ? "Photos · " : isEdit ? "Edit · " : ""}${pillFor(s)}</span></div>
   <div class="meta">Sent ${esc(new Date(s.createdAt).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" }))}${s.name ? ` by ${esc(s.name)}` : ""}${s.category ? ` · ${esc(s.category)}` : ""}</div>
   ${s.photos.length && !s.cleaned ? `<div><h3 class="section-label">Recipe photos</h3></div>
   <div class="thumbs">${s.photos.map((p) => `<a href="/photo/${p}" target="_blank" rel="noopener"><img src="/photo/${p}" alt="Recipe photo" loading="lazy"></a>`).join("")}</div>` : ""}
   ${dishHtml}
-  ${s.cleaned ? `<p class="meta">The photos are on the site now, so they've been cleared from storage here.</p>` : ""}
+  ${editHtml}
+  ${s.cleaned && !isEdit ? `<p class="meta">The photos are on the site now, so they've been cleared from storage here.</p>` : ""}
   ${s.notes ? `<p class="notes">${esc(s.notes)}</p>` : ""}
   <div class="actions">
     ${s.shown === "pending" ? `<form method="post" action="/admin/action" id="ap-${s.id}"><input type="hidden" name="id" value="${esc(s.id)}"><input type="hidden" name="action" value="approve"><button type="submit" class="primary">Approve</button></form>` : ""}
@@ -615,10 +808,10 @@ async function adminPage(request, env, url) {
 
   const empty = {
     pending: AUTO_APPROVE_PER_DAY
-      ? `Nothing to review right now. New recipes are approved automatically once a day (up to ${AUTO_APPROVE_PER_DAY} a day); photo submissions wait here for you.`
+      ? `Nothing to review right now. New recipes are approved automatically once a day (up to ${AUTO_APPROVE_PER_DAY} a day); photos and edits wait here for you.`
       : "Nothing to review right now. New submissions will show up here.",
     approved: "Nothing approved is waiting. When there is, ask Claude Code to add the approved submissions to Recipe Box.",
-    added: "Recipes and photos that have been added to the site show up here.",
+    added: "Recipes, photos and edits that have been added to the site show up here.",
   }[tab];
 
   return html(page("Recipe Submissions", `
@@ -648,6 +841,18 @@ async function adminAction(request, env) {
   const sub = await getSub(env, String(form.get("id") || ""));
   if (!sub) return redirect("/admin");
   const action = form.get("action");
+  if (action === "approve" && kindOf(sub) === "edit") {
+    const { value, error } = checkEdit(form, sub.before, await siteRecipes());
+    if (error) {
+      return html(page("Not approved", `<header><h1>Not approved yet</h1><p class="sub">${esc(error)}</p></header>
+<p><a href="/admin?tab=pending">Back to review</a></p>`), 400);
+    }
+    sub.after = value;
+    sub.status = "approved";
+    sub.approvedAt = new Date().toISOString();
+    await putSub(env, sub);
+    return redirect("/admin?tab=pending");
+  }
   if (action === "approve") {
     // Drop dish photos the reviewer unticked, and apply their cover pick and name fixes.
     const keep = new Set(form.getAll("keep").map(String));
@@ -683,8 +888,8 @@ async function approvedApi(env, url) {
   const subs = (await allSubs(env)).filter((s) => s.status === "approved" && !s.cleaned);
   return json(subs.map((s) => ({
     id: s.id,
-    kind: kindOf(s),          // "recipe" (a new recipe) or "photos" (photos for a recipe on the site)
-    target: s.target || "",   // for "photos": the recipe's exact title line in data/recipes.txt
+    kind: kindOf(s),          // "recipe" (a new recipe), "photos" (photos for one on the site) or "edit" (new text for one)
+    target: s.target || "",   // for "photos" and "edit": the recipe's exact title line in data/recipes.txt
     createdAt: s.createdAt,
     recipe: s.recipe,
     name: s.name,
@@ -692,5 +897,6 @@ async function approvedApi(env, url) {
     notes: s.notes,
     photos: s.photos.map((p) => `${url.origin}/photo/${p}`),
     dish: dishOf(s).map((d) => ({ url: `${url.origin}/photo/${d.pid}`, by: d.by, cover: d.cover })),
+    ...(kindOf(s) === "edit" ? { before: s.before, after: s.after } : {}),
   })));
 }

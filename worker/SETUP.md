@@ -47,7 +47,7 @@ a credit card or your own domain.
 Once a day the worker:
 - approves up to **10** waiting recipe submissions, oldest first (`AUTO_APPROVE_PER_DAY` near
   the top of `worker.js`; set it to `0` to turn this off). Anything beyond 10 waits under
-  **To review** for you or the next day. Photo/cover submissions for existing recipes are never
+  **To review** for you or the next day. Photos and edits for existing recipes are never
   auto-approved. If you click **Move back to review** on an auto-approved one, it's never
   auto-approved again.
 - deletes stored photos of submissions that are already on the site (this also happens
@@ -75,6 +75,8 @@ at it.
   **Add a cover photo / Add your photo** button on any recipe). They wait under **To review** on `/admin`.
   With the daily trigger from step 7, new recipes (up to 10 a day) are approved for you; they
   show as **Auto-approved**.
+- Edits come from the **Suggest an edit** button on any recipe (or `/edit`). They always wait for you;
+  the review page shows what changed and lets you adjust it before approving.
 - **Approve** the ones you want; **Delete** the rest. For dish photos you can untick ones you
   don't want, choose the cover, and fix the "photo by" names before approving.
 - Ask Claude Code to "add the approved submissions to Recipe Box". It types up recipes, copies

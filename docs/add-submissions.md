@@ -7,11 +7,15 @@ People send recipes through the public page at https://recipe-box-submit.lawevan
 and photos of dishes for recipes already on the site through `/photos` on the same address.
 The site owner approves the ones they want. Your job is to add the approved ones to the site.
 
-There are two kinds of submission (the `kind` field):
+There are three kinds of submission (the `kind` field):
 - `recipe`: a new recipe. `photos` are pictures of the recipe itself (card, cookbook page) to
   type up. `dish` (optional) are pictures of the finished dish to show on the site.
 - `photos`: only `dish` pictures, for the existing recipe whose title line in `data/recipes.txt`
   is exactly `target`.
+
+- `edit`: new text for the existing recipe whose title line is exactly `target`. `before` is the
+  recipe when the edit was made and `after` is what the owner approved (`{title, category, body}`).
+  A script applies these (step 7c). Never type them in or change them by hand.
 
 Each `dish` entry is `{url, by, cover}`: `by` is who made it or took it (may be empty), and at
 most one has `cover: true`.
@@ -33,8 +37,8 @@ those listed under "Files you may change".
 ## Steps
 
 1. **Get the approved list:**
-   `curl -fsSL https://recipe-box-submit.lawevanp.workers.dev/api/approved`
-   It returns a JSON array of
+   `curl -fsSL -o /tmp/approved.json https://recipe-box-submit.lawevanp.workers.dev/api/approved`
+   It is a JSON array of
    `{id, kind, target, createdAt, recipe, name, category, notes, photos: [urls], dish: [{url, by, cover}]}`.
 2. **Skip ones already handled:** any id listed in `data/imported-submissions.txt`, or at the
    start of a line in `data/held-submissions.txt`. If nothing is left, stop and report
@@ -42,6 +46,7 @@ those listed under "Files you may change".
 3. **Download the photos** (`photos` and `dish`) for each remaining submission into its own new
    folder outside the repository (e.g. `/tmp/recipe-<id>/`), using `curl -fsSL -o`. Then look at
    every photo with the Read tool. For `kind: "photos"` submissions, skip steps 4 and 5.
+   For `kind: "edit"`, skip straight to step 7c.
 4. **Type up the recipe**, following the format in the header of `data/recipes.txt` and the style
    of the existing recipes:
    - Title in CAPITALS. Use the submitted recipe name as a guide, but the photo wins if they differ.
@@ -70,7 +75,7 @@ those listed under "Files you may change".
 7. **Add the rest:** append each new recipe to the END of `data/recipes.txt`, separated from the
    one before by a blank line, a line of 60 dashes, and a blank line. Add each added submission's
    id to `data/imported-submissions.txt` (one per line). Never reorder existing recipes, and
-   don't edit them except to add photo lines as described in 7b.
+   don't edit them except as described in 7b and 7c.
 
    **7b. Dish photos** (for both kinds):
    - Copy each `dish` photo into `photos/` as `<recipe-slug>-<first 8 characters of the
@@ -86,13 +91,19 @@ those listed under "Files you may change".
      and add the new one.
    - Add the submission's id to `data/imported-submissions.txt`. This tells the submissions page
      the photos are safely on the site, and it then deletes its own copies.
+
+   **7c. Edits** (`kind: "edit"`), after everything else: run
+   `python3 tools/apply_edits.py /tmp/approved.json`
+   It applies every edit not handled yet, keeps the recipe's photo lines, and updates
+   `data/imported-submissions.txt`. If the recipe has changed or been renamed since the edit was
+   made, it adds the edit to `data/held-submissions.txt` instead. Include what it prints in your report.
 8. **Check your work:** every new recipe has a title line and a valid `Category:` line, no recipe
    has more than one `Cover photo:` line, every photo line points to a file that exists in
    `photos/`, and the file still ends with a recipe, not a line of dashes.
 9. **Commit and push to `main`:**
    `git add data/ photos/ && git commit -m "Add N recipe submission(s)" && git push origin HEAD:main`.
    If nothing was added or held, don't commit.
-10. **Report** in a few plain sentences: the titles you added, which recipes got new photos (and
+10. **Report** in a few plain sentences: the titles you added, which recipes were edited, which recipes got new photos (and
     whether the cover changed), and any you held back with the reason.
 
 ## How the owner undoes a hold

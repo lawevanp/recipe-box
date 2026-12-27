@@ -268,6 +268,11 @@ function addPhotoUrl(r) {
   return `${SUBMIT_URL}photos?recipe=${encodeURIComponent(r.rawTitle)}`;
 }
 
+// Page for suggesting changes to this recipe's text (approved on /admin, like photos).
+function editUrl(r) {
+  return `${SUBMIT_URL}edit?recipe=${encodeURIComponent(r.rawTitle)}`;
+}
+
 function setFooterYear() {
   const el = document.getElementById("year");
   if (el) el.textContent = new Date().getFullYear();
